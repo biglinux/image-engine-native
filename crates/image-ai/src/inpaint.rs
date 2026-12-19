@@ -73,7 +73,7 @@ const RUN_FIXED_BYTES: u64 = 96 * MIB;
 /// Network memory per pixel of the run size (0.54 GB − 0.25 GB over
 /// 786k pixels ≈ 390 B), with margin.
 const RUN_BYTES_PER_PIXEL: u64 = 512;
-/// Largest image, as RGBA8 (the core buffer limit).
+/// Largest image, as RGBA8 (the buffer limit in `engine`).
 const MAX_BYTES: u64 = 512 * MIB;
 
 #[cfg(feature = "native")]

@@ -61,7 +61,7 @@ pub fn engines_compiled() -> bool {
     cfg!(feature = "native")
 }
 
-/// Every model this crate runs, in the order the UI lists them.
+/// Every model this crate runs, in the order a program lists them.
 pub const MODELS: [&ModelInfo; 4] = [
     &background::MODEL,
     &upscale::MODEL,
@@ -78,7 +78,7 @@ pub fn unload_all() {
     inpaint::unload();
 }
 
-/// IA task identifiers.
+/// AI task identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Task {

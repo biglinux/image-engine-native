@@ -2,9 +2,8 @@
 //! Admission check before a model loads or runs.
 //!
 //! The native engines are small (0.1 to 0.7 GB measured at their largest
-//! working sets, see each module's budget), so the old fixed 8 GiB rule
-//! for ONNX Runtime is gone: a run is admitted when the memory it is
-//! estimated to need fits in what is available right now, taking the
+//! working sets, see each module's budget): a run is admitted when the
+//! memory it is estimated to need fits in what is available right now, taking the
 //! smallest of `MemAvailable`, the room under every cgroup v2 `memory.max`
 //! above this process (inactive file cache counted as free) and the
 //! address-space rlimit. Swap never counts. This is an

@@ -37,7 +37,7 @@ pub const MODEL: ModelInfo = ModelInfo {
 
 /// The network's fixed enlargement.
 pub const SCALE: u32 = 4;
-/// Factors offered (the CLI's `--factor` range).
+/// Factors offered (the commands' `--scale` range).
 pub const FACTORS: std::ops::RangeInclusive<u8> = 2..=4;
 
 /// Measured: 4.9 MB of weights; the whole process peaks at 0.1 GB for a
@@ -46,7 +46,7 @@ const LOAD_BYTES: u64 = 32 * MIB;
 /// One tile (512² on the CPU, 768² on a GPU) of 64-channel maps, margin
 /// included.
 const TILE_BYTES: u64 = 512 * MIB;
-/// Largest result, as RGBA8 (the core buffer limit).
+/// Largest result, as RGBA8 (the buffer limit in `engine`).
 const MAX_OUTPUT_BYTES: u64 = 512 * MIB;
 /// Source rows the network sees per band, context included: the CPU tile,
 /// so each band is a single row of the engine's tiles there.
@@ -120,7 +120,7 @@ fn check_factor(factor: u8) -> Result<(), AiError> {
     }
 }
 
-/// Refuse results the core could not hold or encode.
+/// Refuse results past the buffer limit in `engine`.
 fn check_limits(width: u32, height: u32, factor: u8) -> Result<(), AiError> {
     let (fw, fh) = output_size(width, height, factor);
     let output = u64::from(fw) * u64::from(fh);

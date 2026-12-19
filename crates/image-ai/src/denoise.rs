@@ -36,7 +36,7 @@ pub const MODEL: ModelInfo = ModelInfo {
 const LOAD_BYTES: u64 = 64 * MIB;
 /// One 896² tile's maps with its margin, plus margin of our own.
 const TILE_BYTES: u64 = 768 * MIB;
-/// Largest image, as RGBA8 (the core buffer limit).
+/// Largest image, as RGBA8 (the buffer limit in `engine`).
 const MAX_BYTES: u64 = 512 * MIB;
 
 #[cfg(feature = "native")]

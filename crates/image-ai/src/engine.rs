@@ -180,13 +180,13 @@ pub fn cancel_on(flag: &AtomicBool) -> impl FnMut(Stage) -> ControlFlow<()> + '_
     }
 }
 
-/// Errors of every model. Exhaustive, so the app's translated text for each
+/// Errors of every model. Exhaustive, so a caller's translated text for each
 /// variant fails to build when one is added.
 #[derive(Debug, Error)]
 pub enum AiError {
     /// Built without the `native` feature: no engine to run.
     #[error(
-        "this build does not include the AI engines. Rebuild with `cargo build --features ai` \
+        "this build does not include the AI engines. Rebuild with `cargo build --features native` \
          (needs `glslc`, from the shaderc package)."
     )]
     Disabled,
@@ -267,7 +267,7 @@ impl From<birefnet_native::Error> for AiError {
 static THREADS: AtomicUsize = AtomicUsize::new(0);
 
 /// Set the CPU threads of models loaded from now on (0 = one per CPU the
-/// process may use, the default). The GUI leaves a core to the desktop.
+/// process may use, the default).
 pub fn set_threads(threads: usize) {
     THREADS.store(threads, Ordering::Relaxed);
 }
