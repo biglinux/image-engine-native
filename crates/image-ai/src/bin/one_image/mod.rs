@@ -71,9 +71,17 @@ pub(crate) fn process_image(
     let folder = output
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty());
-    if !folder.unwrap_or(Path::new(".")).is_dir() {
+    let folder = folder.unwrap_or(Path::new("."));
+    if !folder.is_dir() {
         say(&format!(
             "Could not write {}: its folder does not exist.",
+            output.display()
+        ));
+        return ExitCode::FAILURE;
+    }
+    if rustix::fs::access(folder, rustix::fs::Access::WRITE_OK).is_err() {
+        say(&format!(
+            "Could not write {}: its folder cannot be written to.",
             output.display()
         ));
         return ExitCode::FAILURE;
@@ -106,9 +114,15 @@ pub(crate) fn process_image(
 }
 
 /// One line on stderr. A caller that closed stderr still gets OUTPUT and
-/// the exit status, so a failed write is not an error of the run.
+/// the exit status, so a failed write is not an error of the run. Control
+/// characters, which a path may hold, become `?`: a caller reads the last
+/// line as the sentence, and `progress` lines by their start.
 fn say(line: &str) {
-    let line = format!("{line}\n");
+    let mut line: String = line
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    line.push('\n');
     let _ = std::io::stderr().write_all(line.as_bytes());
 }
 
@@ -146,16 +160,25 @@ fn report_progress() -> impl FnMut(Stage) -> ControlFlow<()> {
     }
 }
 
-/// The image at `path` turned upright, with its ICC profile. Only regular
-/// files are opened: a FIFO would block the run.
+/// The image at `path` turned upright, with its ICC profile when that
+/// describes RGB, the only colors the models give back. Only a regular file
+/// is read, checked on the descriptor opened, so a FIFO put in its place
+/// cannot block the run.
 fn read(path: &Path) -> image::ImageResult<(DynamicImage, Option<Vec<u8>>)> {
-    if !std::fs::metadata(path)?.is_file() {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("not a regular file").into());
     }
-    let mut decoder = ImageReader::open(path)?
+    let mut decoder = ImageReader::new(std::io::BufReader::new(file))
         .with_guessed_format()?
         .into_decoder()?;
-    let icc_profile = decoder.icc_profile()?;
+    let icc_profile = decoder
+        .icc_profile()?
+        .filter(|profile| profile.get(16..20) == Some(b"RGB ".as_slice()));
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -181,25 +204,92 @@ fn write(
         ImageFormat::WebP => encode(image, icc_profile, WebPEncoder::new_lossless(&mut bytes)),
         _ => encode(image, icc_profile, PngEncoder::new(&mut bytes)),
     }?;
-    let name = output
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("no file name"))?;
-    let mut temporary_name = OsString::from(".");
-    temporary_name.push(name);
-    temporary_name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = output.with_file_name(temporary_name);
-    let published = std::fs::File::create_new(&temporary)
-        .and_then(|mut file| {
-            file.write_all(&bytes)?;
-            file.sync_all()
-        })
+    publish(&bytes, output).map_err(image::ImageError::from)
+}
+
+/// Put `bytes` at `output` whole, by a rename. They are written to an
+/// unnamed file in `output`'s folder first, so a run killed meanwhile
+/// leaves nothing; a file system without unnamed files gets a named one.
+fn publish(bytes: &[u8], output: &Path) -> std::io::Result<()> {
+    use rustix::fs::{AtFlags, CWD, Mode, OFlags};
+    let folder = output
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let unnamed = rustix::fs::open(
+        folder,
+        OFlags::TMPFILE | OFlags::WRONLY | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o666),
+    );
+    let mut file = match unnamed {
+        Ok(fd) => std::fs::File::from(fd),
+        Err(rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::ISDIR) => {
+            return publish_named(bytes, output);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    let unnamed = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&file));
+    for attempt in 0..100_u32 {
+        let temporary = output.with_file_name(temporary_name(attempt));
+        match rustix::fs::linkat(
+            CWD,
+            unnamed.as_str(),
+            CWD,
+            &temporary,
+            AtFlags::SYMLINK_FOLLOW,
+        ) {
+            Ok(()) => {
+                let renamed = std::fs::rename(&temporary, output);
+                if renamed.is_err() {
+                    let _ = std::fs::remove_file(&temporary);
+                }
+                return renamed;
+            }
+            Err(rustix::io::Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+/// [`publish`] through a named temporary file, removed when the run fails
+/// to publish it; a run killed meanwhile leaves it behind.
+fn publish_named(bytes: &[u8], output: &Path) -> std::io::Result<()> {
+    let (temporary, mut file) = temporary_beside(output)?;
+    let published = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
         .and_then(|()| std::fs::rename(&temporary, output));
     if published.is_err() {
         // The publication error is the one to report; a temporary file that
         // cannot be removed either is left as it is.
         let _ = std::fs::remove_file(&temporary);
     }
-    published.map_err(image::ImageError::from)
+    published
+}
+
+/// A hidden name of this run's own, short whatever the length of OUTPUT's.
+fn temporary_name(attempt: u32) -> String {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.subsec_nanos());
+    format!(".image-ai-{}-{stamp:x}-{attempt}.tmp", std::process::id())
+}
+
+/// A new file of this run's own in `output`'s folder, short whatever the
+/// length of `output`'s name, and never one another program made there.
+fn temporary_beside(output: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    for attempt in 0..100_u32 {
+        let temporary = output.with_file_name(temporary_name(attempt));
+        match std::fs::File::create_new(&temporary) {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// `image` through `encoder`, with the source's ICC profile when it had one.

@@ -177,6 +177,12 @@ fn real_run(
     expected: (u32, u32),
 ) -> Option<DynamicImage> {
     if !model.availability().is_ready() {
+        // Named weights that are not there are a broken gate, not a skip.
+        assert!(
+            std::env::var_os(model.env).is_none(),
+            "{} names weights that are not ready",
+            model.env
+        );
         eprintln!(
             "SKIP {}: weights not installed (set {})",
             model.name, model.env
@@ -262,6 +268,11 @@ fn scunet_writes_same_size() {
 #[ignore = "needs the scunet-native package and a release build (seconds on a CPU)"]
 fn sigterm_leaves_no_output() {
     if !denoise::MODEL.availability().is_ready() {
+        assert!(
+            std::env::var_os(denoise::MODEL.env).is_none(),
+            "{} names weights that are not ready",
+            denoise::MODEL.env
+        );
         eprintln!("SKIP {}: weights not installed", denoise::MODEL.name);
         return;
     }

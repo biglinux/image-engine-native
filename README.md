@@ -228,7 +228,9 @@ scunet-native photo.jpg clean.png              # noise and JPEG artifacts remove
 
 - INPUT is a PNG, JPEG or WebP file, turned upright by its EXIF orientation.
   OUTPUT's extension picks its format (`.png`, `.jpg`, `.jpeg` or `.webp`;
-  birefnet-native writes `.png` only), and it keeps INPUT's ICC profile.
+  birefnet-native writes `.png` only), and it keeps INPUT's ICC profile when
+  that describes RGB. OUTPUT is replaced by a rename: a symlink there becomes
+  a file.
 - stderr gets `loading` when the model starts loading, then
   `progress F` lines with F from 0 to 1, and nothing else on success.
 - OUTPUT appears whole or not at all, also when SIGTERM ends the command.

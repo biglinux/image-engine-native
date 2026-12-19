@@ -17,8 +17,9 @@ thiserror = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Lanczos3 for the models' input and output sizes, with SIMD on x86-64 and aarch64.
 fast_image_resize = { version = "6", features = ["image"] }
-# getrlimit for the memory admission check (address-space limit).
-rustix = { version = "1", features = ["process"] }
+# getrlimit for the memory admission check (address-space limit); the
+# commands' non-blocking open of INPUT and access check of OUTPUT's folder.
+rustix = { version = "1", features = ["fs", "process"] }
 
 # Logs the device each model loads on and a GPU that fails.
 tracing = { version = "0.1", optional = true }
@@ -62,6 +63,7 @@ required-features = ["native"]
 # keeps its own table.
 [lints.rust]
 deprecated = "deny"
+unsafe_code = "forbid"
 unsafe_op_in_unsafe_fn = "deny"
 
 [lints.cargo]
