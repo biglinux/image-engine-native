@@ -105,12 +105,18 @@ check() {
 		_check_output small.r.out $((384 * 256 * 3))
 		"$bin/lama-bench" weights/big-lama-f16.weights 96 64 --tag l small.rgb
 		_check_output small.l.out $((96 * 64 * 3))
+		# The tests run in the crate's folder: the weights need absolute paths.
+		BIGIRIS_BIREFNET_WEIGHTS="$PWD/weights/birefnet-lite-f16.weights" \
+			BIGIRIS_REALESRGAN_WEIGHTS="$PWD/weights/realesr-general-x4v3-dn50.weights" \
+			BIGIRIS_SCUNET_WEIGHTS="$PWD/weights/scunet-color-real-psnr-f16.weights" \
+			cargo test --frozen --release -p image-ai --test executables -- --ignored --test-threads=1
 	done
 	unset IMAGE_ENGINE_NATIVE_TIER IMAGE_ENGINE_NATIVE_GPU
 }
 
 # Install a model's bench, weights and notices; the repository's LICENSE and
-# NOTICE cover the code, the crate's NOTICE the model and its weights.
+# NOTICE cover the code, the crate's NOTICE the model and its weights. A
+# model's command that processes one image comes from image-ai (GPL).
 _install_model() {
 	local crate=$1 weights=$2
 	cd "${srcdir}/${pkgbase}" || return 1
@@ -122,24 +128,27 @@ _install_model() {
 }
 
 package_birefnet-native() {
-	pkgdesc="BiRefNet-lite background removal on the CPU or a Vulkan GPU in plain Rust, with its half-float weights"
-	license=('MIT' 'BSD-3-Clause')
+	pkgdesc="BiRefNet-lite background removal on the CPU or a Vulkan GPU in plain Rust, with its half-float weights and a command for one image"
+	license=('MIT' 'BSD-3-Clause' 'GPL-3.0-or-later')
 	optdepends=('vulkan-icd-loader: background removal on a GPU, with its Vulkan driver')
 	_install_model birefnet-native birefnet-lite-f16.weights
+	install -Dm755 "${srcdir}/${pkgbase}/target/release/birefnet-native" -t "${pkgdir}/usr/bin"
 }
 
 package_scunet-native() {
-	pkgdesc="SCUNet image denoising on the CPU or a Vulkan GPU in plain Rust, with its half-float weights"
-	license=('MIT' 'BSD-3-Clause' 'Apache-2.0')
+	pkgdesc="SCUNet image denoising on the CPU or a Vulkan GPU in plain Rust, with its half-float weights and a command for one image"
+	license=('MIT' 'BSD-3-Clause' 'Apache-2.0' 'GPL-3.0-or-later')
 	optdepends=('vulkan-icd-loader: denoising on a GPU, with its Vulkan driver')
 	_install_model scunet-native scunet-color-real-psnr-f16.weights
+	install -Dm755 "${srcdir}/${pkgbase}/target/release/scunet-native" -t "${pkgdir}/usr/bin"
 }
 
 package_realesrgan-native() {
-	pkgdesc="Real-ESRGAN 4x image upscaling on the CPU or a Vulkan GPU in plain Rust, with its weights"
-	license=('MIT' 'BSD-3-Clause')
+	pkgdesc="Real-ESRGAN image upscaling on the CPU or a Vulkan GPU in plain Rust, with its weights and a command for one image"
+	license=('MIT' 'BSD-3-Clause' 'GPL-3.0-or-later')
 	optdepends=('vulkan-icd-loader: upscaling on a GPU, with its Vulkan driver')
 	_install_model realesrgan-native realesr-general-x4v3-dn50.weights
+	install -Dm755 "${srcdir}/${pkgbase}/target/release/realesrgan-native" -t "${pkgdir}/usr/bin"
 }
 
 package_lama-native() {
