@@ -2,7 +2,10 @@ image-engine-native
 Copyright 2026 Bruno Gonçalves <www.biglinux.com.br>
 
 Rust implementations of image models for the CPU and for Vulkan GPUs,
-provided under MIT (LICENSE). Each model's crate credits its model and
+provided under MIT (LICENSE), except crates/image-ai, the library and the
+one-image commands built on the models (birefnet-native, realesrgan-native,
+scunet-native), which is GPL-3.0-or-later (crates/image-ai/LICENSE), by Tales
+A. Mendonça and Leonardo Athayde, moved here from BigIris. Each model's crate credits its model and
 carries the licence of its weights in its own NOTICE: crates/birefnet-native,
 crates/scunet-native, crates/realesrgan-native and crates/lama-native. The
 CPU engine they share, crates/native-engine, and their Vulkan shaders build

@@ -133,6 +133,7 @@ package_birefnet-native() {
 	optdepends=('vulkan-icd-loader: background removal on a GPU, with its Vulkan driver')
 	_install_model birefnet-native birefnet-lite-f16.weights
 	install -Dm755 "${srcdir}/${pkgbase}/target/release/birefnet-native" -t "${pkgdir}/usr/bin"
+	install -Dm644 "${srcdir}/${pkgbase}/crates/image-ai/LICENSE" "${pkgdir}/usr/share/licenses/birefnet-native/LICENSE.image-ai"
 }
 
 package_scunet-native() {
@@ -141,6 +142,7 @@ package_scunet-native() {
 	optdepends=('vulkan-icd-loader: denoising on a GPU, with its Vulkan driver')
 	_install_model scunet-native scunet-color-real-psnr-f16.weights
 	install -Dm755 "${srcdir}/${pkgbase}/target/release/scunet-native" -t "${pkgdir}/usr/bin"
+	install -Dm644 "${srcdir}/${pkgbase}/crates/image-ai/LICENSE" "${pkgdir}/usr/share/licenses/scunet-native/LICENSE.image-ai"
 }
 
 package_realesrgan-native() {
@@ -149,6 +151,7 @@ package_realesrgan-native() {
 	optdepends=('vulkan-icd-loader: upscaling on a GPU, with its Vulkan driver')
 	_install_model realesrgan-native realesr-general-x4v3-dn50.weights
 	install -Dm755 "${srcdir}/${pkgbase}/target/release/realesrgan-native" -t "${pkgdir}/usr/bin"
+	install -Dm644 "${srcdir}/${pkgbase}/crates/image-ai/LICENSE" "${pkgdir}/usr/share/licenses/realesrgan-native/LICENSE.image-ai"
 }
 
 package_lama-native() {
