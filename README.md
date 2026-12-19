@@ -11,8 +11,9 @@ Vulkan.
 | Real-ESRGAN general x4v3 | upscales 4x | [realesrgan-native](crates/realesrgan-native) | 4.9 MB |
 | Big LaMa | fills in a masked area | [lama-native](crates/lama-native) | 102 MB |
 
-- No crates beyond Rust's standard library; building needs `glslc` for the
-  shaders.
+- The models need no crates beyond Rust's standard library; building needs
+  `glslc` for the shaders. `image-ai`, which runs them on whole images,
+  adds the `image` and `fast_image_resize` crates.
 - Uses a GPU with Vulkan 1.2, half floats, 16-bit storage and workgroups of
   256 invocations when there is one, and the CPU when there isn't.
 - Every model is checked against the original model running in PyTorch.
@@ -223,6 +224,9 @@ without getting worse against the original photos (details in its README).
   so machines without Vulkan just use the CPU.
 - `crates/<model>-native`: one model each, with its shaders, a bench tool and
   tests.
+- `crates/image-ai`: whole images through the models, for programs: resizing
+  to each model's input, tiles, masks, a GPU that fails retried on the CPU,
+  a memory check before each run, progress and cancellation.
 - `tools/<model>`: Python scripts to export the published weights, produce
   reference outputs with the original model and compare results.
   `tools/checkpoint.py` reads PyTorch checkpoints without PyTorch and without
@@ -252,7 +256,8 @@ model's output; its README shows how to run them.
 
 ## License
 
-The code is MIT ([LICENSE](LICENSE)). The engine's exponential follows
+The code is MIT ([LICENSE](LICENSE)), except `crates/image-ai`, which
+came from BigIris under the GPL 3.0 or later. The engine's exponential follows
 XNNPACK's and keeps its BSD-3-Clause licence, and its GELU uses Eigen's
 coefficients; [NOTICE](NOTICE) has both. The weights keep their original
 licenses, listed in each crate's NOTICE.
