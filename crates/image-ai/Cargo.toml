@@ -1,0 +1,101 @@
+[package]
+name = "image-ai"
+description = "Whole images through the image-engine-native models: sizing, tiles, masks, GPU-then-CPU fallback, memory admission, progress and cancellation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Moved from BigIris, whose authors published it under the GPL.
+license = "GPL-3.0-or-later"
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror = "2"
+# The executables read and write these three formats; the library needs none.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# Lanczos3 for the models' input and output sizes, with SIMD on x86-64 and aarch64.
+fast_image_resize = { version = "6", features = ["image"] }
+# getrlimit for the memory admission check (address-space limit); the
+# commands' non-blocking open of INPUT and access check of OUTPUT's folder.
+rustix = { version = "1", features = ["fs", "process"] }
+
+# Logs the device each model loads on and a GPU that fails.
+tracing = { version = "0.1", optional = true }
+
+# Weights are never downloaded: they come from the packages birefnet-native,
+# realesrgan-native, scunet-native and lama-native.
+birefnet-native = { path = "../birefnet-native", optional = true }
+realesrgan-native = { path = "../realesrgan-native", optional = true }
+scunet-native = { path = "../scunet-native", optional = true }
+lama-native = { path = "../lama-native", optional = true }
+
+[features]
+default = ["native"]
+# Native inference (remove background, upscale, denoise, inpaint). Without it,
+# every run returns `AiError::Disabled` and no shaders are built.
+native = [
+    "dep:birefnet-native",
+    "dep:realesrgan-native",
+    "dep:scunet-native",
+    "dep:lama-native",
+    "dep:tracing",
+]
+
+# One per weights package: each processes one image file.
+[[bin]]
+name = "birefnet-native"
+path = "src/bin/birefnet-native.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "realesrgan-native"
+path = "src/bin/realesrgan-native.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "scunet-native"
+path = "src/bin/scunet-native.rs"
+required-features = ["native"]
+
+# The lints the code was written to in BigIris; the rest of the workspace
+# keeps its own table.
+[lints.rust]
+deprecated = "deny"
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+exit = "deny"
+undocumented_unsafe_blocks = "deny"
+unnecessary_safety_comment = "deny"
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+unused_result_ok = "warn"
+significant_drop_in_scrutinee = "warn"
+unchecked_time_subtraction = "warn"
+read_zero_byte_vec = "warn"
+path_buf_push_overwrite = "warn"
+debug_assert_with_mut_call = "warn"
+unused_peekable = "warn"
+redundant_clone = "warn"
+implicit_clone = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+unnecessary_join = "warn"
+manual_instant_elapsed = "warn"
+large_futures = "warn"
+cast_lossless = "warn"
+non_std_lazy_statics = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+ignore_without_reason = "warn"
+should_panic_without_expect = "warn"
+redundant_test_prefix = "warn"
