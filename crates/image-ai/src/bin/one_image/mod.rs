@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One image file through one model, for the executables each weights
+//! package ships. Other programs call them instead of linking the models.
+//!
+//! The contract callers rely on: progress goes to stderr as one `loading`
+//! line and `progress F` lines (F from 0 to 1), and nothing else on
+//! success; a failure ends with one readable sentence on stderr and the
+//! exit status says which kind it was. OUTPUT appears only when complete,
+//! so a run ended by SIGTERM leaves no OUTPUT behind.
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder};
+use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader};
+use image_ai::{AiError, ModelInfo, Stage};
+
+/// Wrong arguments.
+const USAGE_ERROR: u8 = 2;
+/// The model's weights package is not installed.
+const NOT_INSTALLED: u8 = 3;
+/// Not enough free memory for the model.
+const NO_MEMORY: u8 = 4;
+/// JPEG quality of an OUTPUT ending in `.jpg` or `.jpeg`.
+const JPEG_QUALITY: u8 = 90;
+
+/// INPUT and OUTPUT, when `arguments` are exactly those two.
+pub(crate) fn paths(arguments: Vec<OsString>) -> Option<(PathBuf, PathBuf)> {
+    let [input, output] = <[OsString; 2]>::try_from(arguments).ok()?;
+    Some((input.into(), output.into()))
+}
+
+/// Print `usage` and return the usage error status.
+pub(crate) fn usage(usage: &str) -> ExitCode {
+    say(usage);
+    ExitCode::from(USAGE_ERROR)
+}
+
+/// Run `process` with `model` on the image at `input` and write the result
+/// to `output`, in the format its extension names among `formats`.
+pub(crate) fn process_image(
+    model: &ModelInfo,
+    input: &Path,
+    output: &Path,
+    formats: &[ImageFormat],
+    usage_text: &str,
+    process: impl FnOnce(
+        &DynamicImage,
+        &mut dyn FnMut(Stage) -> ControlFlow<()>,
+    ) -> Result<DynamicImage, AiError>,
+) -> ExitCode {
+    let Some(format) = ImageFormat::from_path(output)
+        .ok()
+        .filter(|f| formats.contains(f))
+    else {
+        let names: Vec<&str> = formats
+            .iter()
+            .flat_map(|f| f.extensions_str())
+            .copied()
+            .collect();
+        say(&format!("OUTPUT must end in .{}.", names.join(", .")));
+        return usage(usage_text);
+    };
+    if let Err(error) = model.ready_path() {
+        return failed(&error);
+    }
+    // Before the run, which can take minutes.
+    let folder = output
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    if !folder.unwrap_or(Path::new(".")).is_dir() {
+        say(&format!(
+            "Could not write {}: its folder does not exist.",
+            output.display()
+        ));
+        return ExitCode::FAILURE;
+    }
+    let (source, icc_profile) = match read(input) {
+        Ok(read) => read,
+        Err(error) => {
+            say(&format!("Could not read {}: {error}", input.display()));
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = match process(&source, &mut report_progress()) {
+        Ok(result) => result,
+        Err(error @ (AiError::Missing { .. } | AiError::Memory { .. })) => return failed(&error),
+        Err(error) => {
+            say(&format!(
+                "{} could not process {}: {error}",
+                model.name,
+                input.display()
+            ));
+            return ExitCode::FAILURE;
+        }
+    };
+    drop(source);
+    if let Err(error) = write(&result, icc_profile, format, output) {
+        say(&format!("Could not write {}: {error}", output.display()));
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// One line on stderr. A caller that closed stderr still gets OUTPUT and
+/// the exit status, so a failed write is not an error of the run.
+fn say(line: &str) {
+    let line = format!("{line}\n");
+    let _ = std::io::stderr().write_all(line.as_bytes());
+}
+
+/// The exit status of an error the caller handles apart, with its sentence.
+fn failed(error: &AiError) -> ExitCode {
+    say(&error.to_string());
+    match error {
+        AiError::Missing { .. } => ExitCode::from(NOT_INSTALLED),
+        AiError::Memory { .. } => ExitCode::from(NO_MEMORY),
+        _ => ExitCode::FAILURE,
+    }
+}
+
+/// `loading` once, then each new thousandth of the run.
+fn report_progress() -> impl FnMut(Stage) -> ControlFlow<()> {
+    let mut loading = false;
+    let mut last = None;
+    move |stage| {
+        match stage {
+            // A GPU that fails loads the model again on the CPU.
+            Stage::Loading if !loading => {
+                loading = true;
+                say("loading");
+            }
+            Stage::Loading => {}
+            Stage::Running(share) => {
+                let thousandths = (share * 1000.0).round() as u16;
+                if last != Some(thousandths) {
+                    last = Some(thousandths);
+                    say(&format!("progress {:.3}", f32::from(thousandths) / 1000.0));
+                }
+            }
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+/// The image at `path` turned upright, with its ICC profile. Only regular
+/// files are opened: a FIFO would block the run.
+fn read(path: &Path) -> image::ImageResult<(DynamicImage, Option<Vec<u8>>)> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("not a regular file").into());
+    }
+    let mut decoder = ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    let icc_profile = decoder.icc_profile()?;
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok((image, icc_profile))
+}
+
+/// Encode `image` and publish it at `output` by a rename, so OUTPUT is
+/// either the whole new file or untouched. The file is encoded in memory
+/// first, which keeps the temporary file's life to the write itself.
+fn write(
+    image: &DynamicImage,
+    icc_profile: Option<Vec<u8>>,
+    format: ImageFormat,
+    output: &Path,
+) -> image::ImageResult<()> {
+    let mut bytes = Vec::new();
+    match format {
+        ImageFormat::Jpeg => encode(
+            image,
+            icc_profile,
+            JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY),
+        ),
+        ImageFormat::WebP => encode(image, icc_profile, WebPEncoder::new_lossless(&mut bytes)),
+        _ => encode(image, icc_profile, PngEncoder::new(&mut bytes)),
+    }?;
+    let name = output
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("no file name"))?;
+    let mut temporary_name = OsString::from(".");
+    temporary_name.push(name);
+    temporary_name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = output.with_file_name(temporary_name);
+    let published = std::fs::File::create_new(&temporary)
+        .and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temporary, output));
+    if published.is_err() {
+        // The publication error is the one to report; a temporary file that
+        // cannot be removed either is left as it is.
+        let _ = std::fs::remove_file(&temporary);
+    }
+    published.map_err(image::ImageError::from)
+}
+
+/// `image` through `encoder`, with the source's ICC profile when it had one.
+/// The encoders of all three formats take a profile.
+fn encode(
+    image: &DynamicImage,
+    icc_profile: Option<Vec<u8>>,
+    mut encoder: impl ImageEncoder,
+) -> image::ImageResult<()> {
+    if let Some(profile) = icc_profile {
+        encoder
+            .set_icc_profile(profile)
+            .map_err(image::ImageError::Unsupported)?;
+    }
+    image.write_with_encoder(encoder)
+}

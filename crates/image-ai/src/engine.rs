@@ -48,7 +48,13 @@ impl ModelInfo {
 
     /// The weights path, or the error that explains why the model cannot
     /// run.
-    pub(crate) fn ready_path(&self) -> Result<PathBuf, AiError> {
+    ///
+    /// # Errors
+    ///
+    /// - [`AiError::Disabled`]: the build has no `native` engines.
+    /// - [`AiError::Missing`]: the weights file is not there.
+    /// - [`AiError::Unreadable`]: the weights file cannot be read.
+    pub fn ready_path(&self) -> Result<PathBuf, AiError> {
         match self.availability() {
             Availability::Ready => Ok(self.weights_path()),
             Availability::NotBuilt => Err(AiError::Disabled),

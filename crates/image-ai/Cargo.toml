@@ -13,7 +13,8 @@ publish.workspace = true
 
 [dependencies]
 thiserror = "2"
-image = { version = "0.25", default-features = false }
+# The executables read and write these three formats; the library needs none.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Lanczos3 for the models' input and output sizes, with SIMD on x86-64 and aarch64.
 fast_image_resize = { version = "6", features = ["image"] }
 # getrlimit for the memory admission check (address-space limit).
@@ -40,6 +41,22 @@ native = [
     "dep:lama-native",
     "dep:tracing",
 ]
+
+# One per weights package: each processes one image file.
+[[bin]]
+name = "birefnet-native"
+path = "src/bin/birefnet-native.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "realesrgan-native"
+path = "src/bin/realesrgan-native.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "scunet-native"
+path = "src/bin/scunet-native.rs"
+required-features = ["native"]
 
 # The lints the code was written to in BigIris; the rest of the workspace
 # keeps its own table.

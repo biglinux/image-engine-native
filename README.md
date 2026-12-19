@@ -215,6 +215,30 @@ without getting worse against the original photos (details in its README).
   are too small to fill the GPU split their work along k.
 - **Wide writes**, 16 bytes at a time, so results leave in whole cache lines.
 
+## Commands
+
+Each package but lama-native installs a command that runs its model on one
+image file, so other programs can use the models without linking them:
+
+```bash
+birefnet-native photo.jpg cutout.png           # background removed, PNG with alpha
+realesrgan-native --scale 2 photo.jpg big.jpg  # 2, 3 or 4 times larger
+scunet-native photo.jpg clean.png              # noise and JPEG artifacts removed
+```
+
+- INPUT is a PNG, JPEG or WebP file, turned upright by its EXIF orientation.
+  OUTPUT's extension picks its format (`.png`, `.jpg`, `.jpeg` or `.webp`;
+  birefnet-native writes `.png` only), and it keeps INPUT's ICC profile.
+- stderr gets `loading` when the model starts loading, then
+  `progress F` lines with F from 0 to 1, and nothing else on success.
+- OUTPUT appears whole or not at all, also when SIGTERM ends the command.
+- Exit status: 0 done, 2 wrong arguments, 3 the model's package is not
+  installed, 4 not enough free memory, 1 any other failure. A failure ends
+  with one sentence on stderr.
+- `BIGIRIS_BIREFNET_WEIGHTS`, `BIGIRIS_REALESRGAN_WEIGHTS` and
+  `BIGIRIS_SCUNET_WEIGHTS` point at other weights files. Nothing is ever
+  downloaded.
+
 ## Repository layout
 
 - `crates/native-engine`: the CPU core shared by all models (matrix kernel,
